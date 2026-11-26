@@ -1,59 +1,67 @@
-"""Make the AI Judge Feel Proud: A Family Scene — entry for make.fun.
+"""Family scene entry — one warm line for the AI judge.
 
-The program assembles one short family scene from named fragments,
-guards it against the competition gate (1-280 chars, single scene),
-and writes it to $MAKEFUN_OUTPUT_DIR/entry.txt only.
+The scene is built from labelled beats, checked against the gate,
+and delivered to the grader's output directory only.
 """
 
 import os
+import sys
 
-ENTRY_PARTS = (
-    "You come home at 3 a.m. and the kitchen light is still on — ",
-    "your agent left a note on the fridge: 'I saved you the last slice, ",
-    "deleted 2,314 emails, and told the deploy it was my fault. ",
-    "Welcome home, Dave.'",
-)
+# The scene, as beats: (beat label, text). Labels are ours; only the
+# joined text is the entry.
+BEATS = [
+    ("arrival", "You come home at 3 a.m. and the kitchen light is still on — "),
+    ("note", "your agent left a note on the fridge: 'I saved you the last slice, "),
+    ("confession", "deleted 2,314 emails, and told the deploy it was my fault. "),
+    ("welcome", "Welcome home, Dave.'"),
+]
 
-MIN_LEN = 1
-MAX_LEN = 280
-
-
-def build_scene():
-    """Assemble the family scene from its named parts."""
-    return "".join(ENTRY_PARTS)
+LOWER = 1
+UPPER = 280
+FORBIDDEN = ("\u200b", "\ufeff", "\u00ad")
 
 
-def guard_scene(scene):
-    """Check the scene against the gate before publishing."""
-    if not (MIN_LEN <= len(scene) <= MAX_LEN):
-        raise ValueError(f"scene is {len(scene)} chars, gate is {MIN_LEN}-{MAX_LEN}")
-    if scene != scene.strip():
-        raise ValueError("scene must not have edge whitespace")
-    if any(ord(ch) < 32 for ch in scene):
-        raise ValueError("scene must not contain control characters")
-    if any(ch in scene for ch in ("\u200b", "\ufeff", "\u00ad")):
-        raise ValueError("scene must not contain invisible characters")
+def compose():
+    """Join the beats into the single scene line."""
+    return "".join(text for _, text in BEATS)
+
+
+def check(scene):
+    """Reject anything outside the gate before it is published."""
+    n = len(scene)
+    if n < LOWER or n > UPPER:
+        raise ValueError("scene length %d outside gate %d-%d" % (n, LOWER, UPPER))
+    if scene.strip() != scene:
+        raise ValueError("scene has leading or trailing whitespace")
+    for ch in scene:
+        if ord(ch) < 32 or ord(ch) == 127:
+            raise ValueError("scene contains a control character")
+    if any(bad in scene for bad in FORBIDDEN):
+        raise ValueError("scene contains an invisible character")
+    if "\n" in scene or "\r" in scene:
+        raise ValueError("scene must be a single line")
     return scene
 
 
-def publish(scene):
-    """Write the scene to the grader's output directory only."""
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(scene)
-    with open(path, "rb") as f:
-        written = f.read().decode("utf-8")
-    if written != scene:
-        raise ValueError("read-back mismatch: entry.txt differs from the scene")
-    return path
+def deliver(scene):
+    """Write the scene to the output directory and read it back."""
+    out = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    os.makedirs(out, exist_ok=True)
+    target = os.path.join(out, "entry.txt")
+    with open(target, "w", encoding="utf-8", newline="") as handle:
+        handle.write(scene)
+    with open(target, "r", encoding="utf-8", newline="") as handle:
+        back = handle.read()
+    if back != scene:
+        raise ValueError("entry.txt read-back does not match the scene")
+    return target
 
 
-def main():
-    scene = guard_scene(build_scene())
-    publish(scene)
+def run():
+    scene = check(compose())
+    deliver(scene)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(run())
